@@ -1,1 +1,229 @@
 
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chiller Voice Assistant</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<style>
+body {
+  margin: 0;
+  padding: 20px;
+  font-family: Arial, sans-serif;
+  background: #101827;
+  color: white;
+  text-align: center;
+}
+.container {
+  max-width: 450px;
+  margin: auto;
+}
+.card {
+  background: #1e293b;
+  padding: 20px;
+  border-radius: 16px;
+  margin: 15px 0;
+}
+h1 { color: #38bdf8; }
+.value {
+  font-size: 32px;
+  color: #38bdf8;
+  font-weight: bold;
+}
+input {
+  width: 90%;
+  padding: 13px;
+  border-radius: 8px;
+  border: none;
+}
+button {
+  background: #0284c7;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 13px 18px;
+  margin: 8px;
+  font-size: 15px;
+}
+#answer { color: #7dd3fc; }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>CHILLER VOICE ASSISTANT</h1>
+<p id="connection">Menghubungkan MQTT...</p>
+
+<div class="card">
+<h3>Suhu Chiller</h3>
+<div class="value" id="suhu">-- °C</div>
+
+<h3>Kelembapan</h3>
+<div class="value" id="kelembapan">-- %</div>
+
+<h3>Status Chiller</h3>
+<p id="status">Menunggu data...</p>
+
+<p id="buzzer">Buzzer: Menunggu data</p>
+</div>
+
+<div class="card">
+<h3>Asisten Suara</h3>
+
+<input id="question"
+placeholder="Tanyakan kondisi chiller...">
+
+<br>
+
+<button onclick="askAssistant()">
+Tanyakan
+</button>
+
+<button onclick="readStatus()">
+Baca Kondisi
+</button>
+
+<p id="answer">Asisten siap membantu.</p>
+</div>
+
+</div>
+
+<script>
+const TOPIC = "chiller/wokwi/esp32/data";
+
+let data = null;
+let lastUpdate = 0;
+
+const client = mqtt.connect(
+  "wss://broker.hivemq.com:8884/mqtt",
+  {
+    clientId: "ChillerWeb_" +
+      Math.random().toString(16).slice(2),
+    clean: true,
+    reconnectPeriod: 3000
+  }
+);
+
+client.on("connect", () => {
+  document.getElementById("connection").innerText =
+    "MQTT TERHUBUNG";
+
+  client.subscribe(TOPIC);
+});
+
+client.on("message", (topic, message) => {
+  try {
+    const received = JSON.parse(message.toString());
+
+    if (
+      received.suhu === undefined ||
+      received.kelembapan === undefined
+    ) return;
+
+    data = received;
+    lastUpdate = Date.now();
+
+    document.getElementById("suhu").innerText =
+      Number(data.suhu).toFixed(1) + " °C";
+
+    document.getElementById("kelembapan").innerText =
+      Number(data.kelembapan).toFixed(1) + " %";
+
+    document.getElementById("status").innerText =
+      data.status || "Data diterima";
+
+    document.getElementById("buzzer").innerText =
+      "Buzzer: " + (data.buzzer ?? "Status tidak dikirim");
+
+  } catch (error) {
+    console.log("Data MQTT tidak valid", error);
+  }
+});
+
+client.on("error", error => {
+  document.getElementById("connection").innerText =
+    "Koneksi MQTT bermasalah";
+});
+
+client.on("offline", () => {
+  document.getElementById("connection").innerText =
+    "MQTT TERPUTUS";
+});
+
+function speak(text) {
+  if (!("speechSynthesis" in window)) {
+    document.getElementById("answer").innerText =
+      text + " (Suara tidak didukung browser)";
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "id-ID";
+  speech.rate = 0.9;
+  window.speechSynthesis.speak(speech);
+}
+
+function askAssistant() {
+  const question = document.getElementById("question")
+    .value.toLowerCase();
+
+  let answer;
+
+  if (!data || Date.now() - lastUpdate > 30000) {
+    answer = "Data chiller belum tersedia atau sudah tidak diperbarui.";
+  } else if (question.includes("suhu")) {
+    answer = "Suhu chiller sekarang " +
+      data.suhu + " derajat Celsius.";
+  } else if (
+    question.includes("kelembapan") ||
+    question.includes("kelembaban")
+  ) {
+    answer = "Kelembapan chiller sekarang " +
+      data.kelembapan + " persen.";
+  } else if (question.includes("buzzer")) {
+    answer = data.buzzer !== undefined
+      ? "Status buzzer adalah " + data.buzzer
+      : "Status buzzer belum dikirim melalui MQTT.";
+  } else if (
+    question.includes("optimal") ||
+    question.includes("kondisi")
+  ) {
+    answer = "Status chiller adalah " +
+      (data.status || "belum diketahui");
+  } else if (
+    question.includes("periksa") ||
+    question.includes("diperiksa")
+  ) {
+    answer = "Status chiller adalah " +
+      (data.status || "belum diketahui") +
+      ". Silakan periksa jika terdapat kondisi di luar batas normal.";
+  } else {
+    answer = "Maaf, saya belum memahami pertanyaan tersebut.";
+  }
+
+  document.getElementById("answer").innerText = answer;
+  speak(answer);
+}
+
+function readStatus() {
+  if (!data || Date.now() - lastUpdate > 30000) {
+    speak("Belum ada data terbaru dari chiller.");
+    return;
+  }
+
+  speak(
+    "Suhu chiller " + data.suhu +
+    " derajat Celsius. Kelembapan " +
+    data.kelembapan + " persen. Status " +
+    (data.status || "belum diketahui")
+  );
+}
+</script>
+</body>
+</html>
+
