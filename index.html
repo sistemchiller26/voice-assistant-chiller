@@ -424,52 +424,100 @@ html = r'''<!DOCTYPE html>
     speak(report);
   });
 
-  // ===== PENGENALAN PERINTAH SUARA =====
-  function setupSpeechRecognition() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      $("micBtn").disabled = true;
-      $("voiceInfo").textContent = "Browser ini belum mendukung pengenalan suara. Coba buka GitHub Pages melalui Google Chrome atau Microsoft Edge terbaru.";
-      $("voiceState").textContent = "Speech Recognition tidak didukung";
-      return;
-    }
-    const recognition = new SpeechRecognition();
-    recognition.lang = "id-ID";
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    state.recognition = recognition;
+  // ===== PENGENALAN PERINTAH SUARA =====  
+function setupSpeechRecognition() {
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    recognition.onstart = () => {
-      state.listening = true;
-      $("micBtn").classList.add("recording");
-      $("micBtn").textContent = "🔴 Mendengarkan...";
-      $("voiceState").textContent = "Mendengarkan";
-    };
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      $("question").value = transcript;
-      submitQuestion(transcript);
-    };
-    recognition.onerror = (event) => {
-      $("voiceState").textContent = "Mikrofon: " + event.error;
-      log("Pengenalan suara: " + event.error);
-    };
-    recognition.onend = () => {
-      state.listening = false;
-      $("micBtn").classList.remove("recording");
-      $("micBtn").textContent = "🎤 Bicara";
-      if ($("voiceState").textContent === "Mendengarkan") $("voiceState").textContent = "Siap";
-    };
-    $("micBtn").addEventListener("click", () => {
-      if (state.listening) recognition.stop();
-      else {
-        try { recognition.start(); }
-        catch (err) { log("Mikrofon belum siap: " + err.message); }
-      }
-    });
+  if (!SpeechRecognition) {
+    $("micBtn").disabled = true;
+    $("voiceInfo").textContent =
+      "Browser tidak mendukung pengenalan suara.";
+    $("voiceState").textContent =
+      "Speech Recognition tidak didukung";
+    return;
   }
 
+  const recognition = new SpeechRecognition();
+
+  recognition.lang = "id-ID";
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  state.recognition = recognition;
+
+  recognition.onstart = () => {
+    state.listening = true;
+    $("micBtn").classList.add("recording");
+    $("micBtn").textContent = "🔴 Mendengarkan...";
+    $("voiceState").textContent = "Silakan berbicara";
+    log("Mikrofon mulai mendengarkan.");
+  };
+
+  recognition.onaudiostart = () => {
+    log("Audio berhasil ditangkap.");
+  };
+
+  recognition.onspeechstart = () => {
+    $("voiceState").textContent = "Suara terdeteksi";
+  };
+
+  recognition.onresult = (event) => {
+    let transcript = "";
+
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      transcript += event.results[i][0].transcript;
+    }
+
+    $("question").value = transcript;
+
+    if (event.results[event.results.length - 1].isFinal) {
+      log("Ucapan dikenali: " + transcript);
+      submitQuestion(transcript);
+    }
+  };
+
+  recognition.onnomatch = () => {
+    $("voiceState").textContent = "Suara tidak dikenali";
+    log("Tidak ada ucapan yang berhasil dikenali.");
+  };
+
+  recognition.onerror = (event) => {
+    state.listening = false;
+    $("voiceState").textContent = "Error: " + event.error;
+    log("Kesalahan pengenalan suara: " + event.error);
+  };
+
+  recognition.onend = () => {
+    state.listening = false;
+    $("micBtn").classList.remove("recording");
+    $("micBtn").textContent = "🎤 Bicara";
+
+    if (
+      $("voiceState").textContent === "Silakan berbicara" ||
+      $("voiceState").textContent === "Suara terdeteksi"
+    ) {
+      $("voiceState").textContent = "Tidak ada ucapan terdeteksi";
+    }
+
+    log("Sesi pengenalan suara selesai.");
+  };
+
+  $("micBtn").addEventListener("click", () => {
+    if (state.listening) {
+      recognition.stop();
+    } else {
+      try {
+        $("voiceState").textContent = "Memulai mikrofon...";
+        recognition.start();
+      } catch (error) {
+        $("voiceState").textContent = "Gagal memulai mikrofon";
+        log("Kesalahan: " + error.message);
+      }
+    }
+  });
+}
   // Tandai data lama agar dashboard tidak memberi kesan data masih real-time.
   setInterval(() => {
     if (state.hasData && Date.now() - state.lastMessageAt > STALE_AFTER_MS) {
