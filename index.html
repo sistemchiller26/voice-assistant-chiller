@@ -687,12 +687,28 @@ function setupSpeechRecognition() {
       } else {
         result = await authClient.signIn.email({ email, password });
         if (result && result.error) throw result.error;
-        const sessionResult = await authClient.getSession();
-        if (sessionResult && sessionResult.error) throw sessionResult.error;
-        const sessionData = sessionResult && sessionResult.data;
-        const user = sessionData && (sessionData.user || (sessionData.session && sessionData.session.user));
-        if (user) enterDashboard(user);
-        else throw new Error("Login belum menghasilkan sesi. Periksa kembali konfigurasi Neon Auth.");
+
+        // Neon Auth mengembalikan data.user langsung dari respons sign-in.
+        // Gunakan hasil tersebut dahulu; jangan mensyaratkan getSession() sukses
+        // sebelum menampilkan dashboard setelah kredensial diterima.
+        let user = result && result.data && result.data.user;
+        if (!user && result && result.data && result.data.session && result.data.session.user) {
+          user = result.data.session.user;
+        }
+
+        // Fallback untuk variasi respons SDK.
+        if (!user) {
+          const sessionResult = await authClient.getSession();
+          if (sessionResult && sessionResult.error) throw sessionResult.error;
+          const sessionData = sessionResult && sessionResult.data;
+          user = sessionData && (sessionData.user || (sessionData.session && sessionData.session.user));
+        }
+
+        if (user) {
+          enterDashboard(user);
+        } else {
+          throw new Error("Login diterima, tetapi data sesi tidak ditemukan. Periksa cookie Neon Auth di browser.");
+        }
       }
     } catch (error) {
       console.error("Neon Auth:", error);
